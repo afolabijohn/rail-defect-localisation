@@ -3,8 +3,11 @@ average performance of each matcher. Single runs are noisy, so this is
 the fair way to compare methods.
 
   python benchmark.py --runs 30
+
+Per-run results are saved to results/benchmark_runs.csv.
 """
 import argparse
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -26,15 +29,19 @@ for seed in range(1, args.runs + 1):
     for name, fn in [("Nearest track", nearest_edge_match), ("HMM (Viterbi)", hmm_match)]:
         s = summarise(add_errors(fn(run, idx), route))
         hit, total = map(int, s["defects_on_correct_track"].split("/"))
-        records.append({"method": name, "correct_track_rate": s["correct_track_rate"],
+        records.append({"seed": seed, "method": name, "raw_gps_median_error_m": s["raw_gps_median_error_m"],
+                        "correct_track_rate": s["correct_track_rate"],
                         "median_error_m": s["median_position_error_m"],
                         "p95_error_m": s["p95_position_error_m"],
                         "defect_hits": hit, "defect_total": total})
 
 df = pd.DataFrame(records)
+Path("results").mkdir(exist_ok=True)
+df.to_csv("results/benchmark_runs.csv", index=False)
 summary = df.groupby("method").agg(
     correct_track=("correct_track_rate", "mean"),
     worst_run=("correct_track_rate", "min"),
+    raw_gps_median_error_m=("raw_gps_median_error_m", "mean"),
     median_error_m=("median_error_m", "mean"),
     p95_error_m=("p95_error_m", "mean"),
     defects_right_track=("defect_hits", "sum"),
