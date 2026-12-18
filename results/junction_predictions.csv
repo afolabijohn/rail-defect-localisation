@@ -1,0 +1,5 @@
+key,prediction,held,evidence
+hmm_beats_nearest,HMM places more fixes on the right track than nearest snapping at every layout (8 m noise),True,"HMM ahead at all 4 layouts, by 31.8 points to 38.2 points"
+smaller_gain,"The gain is smaller than on the synthetic network (60% -> 96%), because real layouts are not all long parallel pairs",True,average gain 34.1 points against 36.4 points on the synthetic network; both methods scored lower on real track
+noise,Both methods get worse as noise rises from 4 to 16 m; nearest snapping falls faster,False,"from 4 to 16 m, nearest fell 22.8 points (39% of its score), HMM fell 27.2 points (30% of its score)"
+defects,HMM places at least 90% of defects on the right track at 8 m noise,False,HMM placed 80.9% of defects on the right track

@@ -65,10 +65,27 @@ def slug(name: str) -> str:
 
 
 def download() -> None:
+    import time
+
+    import osmnx as ox
+
+    ox.settings.overpass_rate_limit = False  # its status check was the call that timed out
+    ox.settings.requests_timeout = 600
     DATA.mkdir(parents=True, exist_ok=True)
     for name, (lat, lon) in JUNCTIONS.items():
+        if (DATA / f"{slug(name)}.json").exists():
+            print(f"{name}: already downloaded", flush=True)
+            continue
         print(f"Downloading {name} ...", flush=True)
-        g = load_osm_around(lat, lon, RADIUS_M)
+        for attempt in range(3):  # the public OpenStreetMap server is sometimes busy
+            try:
+                g = load_osm_around(lat, lon, RADIUS_M)
+                break
+            except Exception as e:
+                print(f"  attempt {attempt + 1} failed: {type(e).__name__}", flush=True)
+                time.sleep(60)
+        else:
+            raise SystemExit(f"Could not download {name}; run again later")
         save_network(g, DATA / f"{slug(name)}.json")
         km = sum(d["length"] for *_, d in g.edges(data=True)) / 1000
         print(f"  {g.number_of_nodes()} nodes, {g.number_of_edges()} track sections, {km:.1f} km", flush=True)
@@ -102,6 +119,37 @@ def run() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def outcomes(df: pd.DataFrame) -> pd.DataFrame:
+    """Check each prediction against the results. Prediction 3 did not say how to
+    measure "faster", so it only counts as held if it holds both in percentage
+    points and in relative terms."""
+    main = df[df.noise_m == MAIN_NOISE_M]
+    rate = main.pivot_table(index="junction", columns="method", values="correct_track_rate", aggfunc="mean")
+    gain = rate["HMM (Viterbi)"] - rate["Nearest track"]
+    syn = pd.read_csv("results/benchmark_runs.csv").groupby("method").correct_track_rate.mean()
+    syn_gain = syn["HMM (Viterbi)"] - syn["Nearest track"]
+    noise = df.pivot_table(index="noise_m", columns="method", values="correct_track_rate", aggfunc="mean")
+    lo, hi = noise.index.min(), noise.index.max()
+    drop = noise.loc[lo] - noise.loc[hi]
+    rel = drop / noise.loc[lo]
+    d = main.groupby("method")[["defect_hits", "defect_total"]].sum()
+    defect_rate = d.loc["HMM (Viterbi)", "defect_hits"] / d.loc["HMM (Viterbi)", "defect_total"]
+    pts = lambda x: f"{x * 100:.1f} points"
+    rows = [
+        ("hmm_beats_nearest", bool((gain > 0).all()),
+         f"HMM ahead at all {len(gain)} layouts, by {pts(gain.min())} to {pts(gain.max())}"),
+        ("smaller_gain", bool(gain.mean() < syn_gain),
+         f"average gain {pts(gain.mean())} against {pts(syn_gain)} on the synthetic network; "
+         f"both methods scored lower on real track"),
+        ("noise", bool(drop["Nearest track"] > drop["HMM (Viterbi)"] and rel["Nearest track"] > rel["HMM (Viterbi)"]),
+         f"from {lo:g} to {hi:g} m, nearest fell {pts(drop['Nearest track'])} ({rel['Nearest track']:.0%} of its score), "
+         f"HMM fell {pts(drop['HMM (Viterbi)'])} ({rel['HMM (Viterbi)']:.0%} of its score)"),
+        ("defects", bool(defect_rate >= 0.9), f"HMM placed {defect_rate:.1%} of defects on the right track"),
+    ]
+    return pd.DataFrame([(k, PREDICTIONS[k], held, why) for k, held, why in rows],
+                        columns=["key", "prediction", "held", "evidence"])
+
+
 def report(df: pd.DataFrame) -> str:
     main = df[df.noise_m == MAIN_NOISE_M]
     by_layout = main.pivot_table(index="junction", columns="method", values="correct_track_rate", aggfunc="mean")
@@ -122,20 +170,26 @@ def report(df: pd.DataFrame) -> str:
     lines += ["", "## By GPS noise, all layouts", "", "| GPS noise | Nearest track | HMM (Viterbi) |", "|---|---|---|"]
     for n, r in by_noise.iterrows():
         lines.append(f"| {n:g} m | {pct(r['Nearest track'])} | {pct(r['HMM (Viterbi)'])} |")
-    lines += ["", "## Predictions (written before the first run)", ""]
-    lines += [f"- {v}" for v in PREDICTIONS.values()]
+    lines += ["", "## Predictions (written before the first run) and outcomes", ""]
+    lines += [f"- {r.prediction}. **{'Held' if r.held else 'Did not hold'}**: {r.evidence}."
+              for r in outcomes(df).itertuples()]
     return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--download", action="store_true", help="fetch the layouts from OpenStreetMap first")
+    ap.add_argument("--report-only", action="store_true", help="rewrite the report from saved runs")
     args = ap.parse_args()
     if args.download:
         download()
-    df = run()
     Path("results").mkdir(exist_ok=True)
-    df.to_csv("results/junction_runs.csv", index=False)
+    if args.report_only:
+        df = pd.read_csv("results/junction_runs.csv")
+    else:
+        df = run()
+        df.to_csv("results/junction_runs.csv", index=False)
+    outcomes(df).to_csv("results/junction_predictions.csv", index=False)
     md = report(df)
     Path("results/junctions.md").write_text(md)
     print("\n" + md)

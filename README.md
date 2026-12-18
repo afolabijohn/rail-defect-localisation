@@ -22,6 +22,27 @@ Raw GPS median error across the same runs was 9.6 m.
 
 **An honest limitation.** In about 1 run in 10, the HMM commits to the wrong parallel line for an entire section between crossovers (the worst run above). Both tracks are topologically valid there, and 4.5 m spacing is within GPS noise, so the GPS data cannot reliably separate them. I tested a robust Huber emission model to reduce the influence of outliers; it helped slightly but cannot remove an ambiguity that is in the data itself. In a production system this is where extra information comes in: RTK GNSS, wheel odometry, the planned route, or track identification from the inspection equipment.
 
+## Real track layouts
+
+The test network above was built to be hard, so I repeated the comparison on the real running lines within 2 km of four busy UK stations, taken from OpenStreetMap. The design and four predictions were written and committed before the first run (`junction_study.py`). The GPS is still simulated: no public data records both a train's GPS and the track it was really on.
+
+Fixes on the correct track, 30 runs per station, GPS noise 8 m (worst run in brackets):
+
+| Station | Nearest track | HMM (Viterbi) |
+|---|---|---|
+| Clapham Junction | 42.3% (18.1%) | 74.1% (32.2%) |
+| Crewe | 50.9% (35.2%) | 83.0% (28.5%) |
+| Derby | 34.1% (19.6%) | 68.3% (4.9%) |
+| York | 53.9% (42.4%) | 92.1% (34.9%) |
+
+* The HMM was ahead at every station, by 32 to 38 percentage points.
+* Both methods did worse than on the test network. Stations have many tracks side by side, not just two.
+* It placed 80.9% of defects on the right track (nearest track: 46.7%). I had predicted at least 90%, so that prediction failed.
+* I also predicted nearest-track snapping would fall off faster as GPS got worse. It didn't in percentage points: from 4 m to 16 m noise it fell 22.8 points and the HMM fell 27.2.
+* The worst run (Derby, 4.9%) followed the parallel line about 4.6 m away for almost the whole journey: the same limitation as on the test network.
+
+Full tables and the scored predictions are in `results/junctions.md`. The layouts are saved in `data/junctions/` so the study reruns on exactly the same track (© OpenStreetMap contributors, ODbL).
+
 ## How it works
 
 ```
@@ -57,6 +78,12 @@ python run_pipeline.py --synthetic
 
 # 30-run comparison used for the results table
 python benchmark.py --runs 30
+
+# Real track layouts (downloads once, then runs offline)
+python junction_study.py --download
+
+# Data for the interactive explainer page
+python export_explainer.py
 
 # Tests
 python -m pytest -q
