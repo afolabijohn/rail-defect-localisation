@@ -49,3 +49,15 @@ def test_osmnx_style_graph_conversion():
     e = g.edges[2, 3]
     start = g.nodes[e["start"]]
     assert tuple(e["geometry"].coords[0]) == (start["x"], start["y"])
+
+
+def test_saved_network_round_trip(tmp_path):
+    from railloc.network import load_network, save_network
+    g = synthetic_network()
+    save_network(g, tmp_path / "net.json")
+    h = load_network(tmp_path / "net.json")
+    assert h.number_of_edges() == g.number_of_edges()
+    total = lambda x: sum(d["length"] for *_, d in x.edges(data=True))
+    assert abs(total(h) - total(g)) < 0.1
+    run, route = simulate_run(h, RunConfig(seed=3), ["U0", "U1", "D1", "D2", "D3"])
+    assert summarise(add_errors(hmm_match(run, EdgeIndex(h)), route))["fixes_matched"] > 0

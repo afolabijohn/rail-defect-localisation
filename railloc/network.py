@@ -112,3 +112,42 @@ class EdgeIndex:
                 off = geom.project(p)
                 out.append((self.edges[i], off, geom.interpolate(off), d))
         return sorted(out, key=lambda c: c[3])
+
+
+def load_osm_around(lat: float, lon: float, dist_m: float, crs: str = BNG) -> nx.Graph:
+    """Download running lines within dist_m metres of a point (a station or junction)."""
+    import osmnx as ox
+
+    g = ox.graph_from_point((lat, lon), dist=dist_m, custom_filter=RAIL_FILTER,
+                            simplify=True, retain_all=False)
+    g = ox.project_graph(g, to_crs=crs)
+    return _to_undirected(g)
+
+
+def save_network(g: nx.Graph, path) -> None:
+    """Save a network as plain JSON, so a study can be rerun on exactly the
+    same track layout even after OpenStreetMap has been edited."""
+    import json
+
+    data = {
+        "nodes": {str(n): [round(d["x"], 2), round(d["y"], 2)] for n, d in g.nodes(data=True)},
+        "edges": [[str(u), str(v), str(d["start"]), [[round(x, 2), round(y, 2)] for x, y in d["geometry"].coords]]
+                  for u, v, d in g.edges(data=True)],
+    }
+    with open(path, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+
+
+def load_network(path) -> nx.Graph:
+    """Read a network written by save_network."""
+    import json
+
+    with open(path) as f:
+        data = json.load(f)
+    g = nx.Graph()
+    for n, (x, y) in data["nodes"].items():
+        g.add_node(n, x=x, y=y)
+    for u, v, start, coords in data["edges"]:
+        geom = LineString(coords)
+        g.add_edge(u, v, geometry=geom, length=geom.length, start=start)
+    return g
