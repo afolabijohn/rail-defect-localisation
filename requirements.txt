@@ -1,0 +1,8 @@
+osmnx>=2.0
+networkx>=3.2
+shapely>=2.0
+pyproj>=3.6
+pandas>=2.0
+numpy>=1.26
+folium>=0.16
+pytest>=8.0
