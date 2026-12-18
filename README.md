@@ -1,5 +1,7 @@
 # Rail Defect Localisation with a Topology-Aware Network Graph
 
+**[Watch it work on real track at Clapham Junction, in plain English](https://afolabijohn.github.io/rail.html)**
+
 When an inspection train detects a rail defect, the alert is only useful if maintenance teams know exactly **which track** it is on and **where along that track** it sits. GPS alone is not good enough for this. Consumer GNSS is typically accurate to several metres, multi-track railways have lines only about 4.5 m apart, and signals bounce off cuttings, bridges and buildings.
 
 This project builds a railway network graph from OpenStreetMap, simulates an inspection run with realistic GPS errors and defect detections, and compares two ways of turning noisy GPS into a track position:
